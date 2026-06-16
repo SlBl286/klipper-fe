@@ -6,6 +6,144 @@ export const ConsoleView: React.FC = () => {
   const [consoleLogs, setConsoleLogs] = useState<string[]>([]);
   const consoleEndRef = useRef<HTMLDivElement>(null);
 
+  // Autocomplete suggestions states
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [filteredMatches, setFilteredMatches] = useState<{ name: string; help: string }[]>([]);
+  const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(0);
+
+  const FALLBACK_COMMANDS: Record<string, string> = {
+    'G0': 'Non-extrusion move',
+    'G1': 'Coordinated movement (extrusion)',
+    'G2': 'Clockwise arc move',
+    'G3': 'Counter-clockwise arc move',
+    'G4': 'Dwell (pause execution)',
+    'G28': 'Home all or specified axes',
+    'G29': 'Bed mesh calibration',
+    'G90': 'Set absolute positioning',
+    'G91': 'Set relative positioning',
+    'G92': 'Set position (offset coordinates)',
+    'M82': 'Set extruder to absolute mode',
+    'M83': 'Set extruder to relative mode',
+    'M84': 'Disable stepper motors',
+    'M104': 'Set extruder temperature (no wait)',
+    'M105': 'Get temperatures',
+    'M106': 'Set fan speed',
+    'M107': 'Turn fan off',
+    'M109': 'Set extruder temperature and wait',
+    'M112': 'Emergency stop',
+    'M114': 'Get current toolhead position',
+    'M115': 'Get firmware version and capabilities',
+    'M117': 'Display message on LCD',
+    'M140': 'Set bed temperature (no wait)',
+    'M190': 'Set bed temperature and wait',
+    'M220': 'Set speed factor override percentage',
+    'M221': 'Set extrude factor override percentage',
+    'SET_LED': 'Set LED color and brightness parameters',
+    'SET_HEATER_TEMPERATURE': 'Set temperature for a heater',
+    'GET_POSITION': 'Get printer stepper positions',
+    'BED_MESH_CALIBRATE': 'Perform bed mesh calibration',
+    'BED_MESH_CLEAR': 'Clear active bed mesh profile',
+    'BED_MESH_PROFILE': 'Manage bed mesh profiles',
+    'SAVE_CONFIG': 'Save current configuration to printer.cfg and restart',
+    'FIRMWARE_RESTART': 'Restart the host firmware (Klippy)',
+    'RESTART': 'Restart the Klipper host software',
+    'STATUS': 'Get Klipper printer status',
+    'CANCEL_PRINT': 'Cancel the active print job',
+    'PAUSE': 'Pause the active print job',
+    'RESUME': 'Resume the paused print job',
+    'SET_GCODE_OFFSET': 'Set Z-axis or other coordinate offset',
+    'QUERY_ENDSTOPS': 'Query endstop trigger status',
+    'PID_CALIBRATE': 'Run PID calibration on a heater'
+  };
+
+  const getCommandsMap = () => {
+    return {
+      ...FALLBACK_COMMANDS,
+      ...moonraker.gcodeHelp
+    };
+  };
+
+  const handleInputChange = (val: string) => {
+    setCommandInput(val);
+
+    const firstWord = val.split(' ')[0] || '';
+    if (val.trim() && !val.includes(' ')) {
+      const query = firstWord.toUpperCase();
+      const allCmds = getCommandsMap();
+      const matches = Object.keys(allCmds)
+        .filter((cmd) => cmd.toUpperCase().startsWith(query))
+        .map((cmd) => ({ name: cmd, help: allCmds[cmd] }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+
+      setFilteredMatches(matches);
+      setShowSuggestions(true);
+      setActiveSuggestionIndex(0);
+    } else {
+      setShowSuggestions(false);
+      setFilteredMatches([]);
+    }
+  };
+
+  const selectSuggestion = (name: string) => {
+    const parts = commandInput.split(' ');
+    parts[0] = name;
+    const completed = parts.join(' ') + ' ';
+    setCommandInput(completed);
+    setShowSuggestions(false);
+    setFilteredMatches([]);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (showSuggestions && filteredMatches.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setActiveSuggestionIndex((prev) => (prev + 1) % filteredMatches.length);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setActiveSuggestionIndex((prev) => (prev - 1 + filteredMatches.length) % filteredMatches.length);
+      } else if (e.key === 'Tab') {
+        e.preventDefault();
+        selectSuggestion(filteredMatches[activeSuggestionIndex].name);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        selectSuggestion(filteredMatches[activeSuggestionIndex].name);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        setShowSuggestions(false);
+      }
+    } else {
+      if (e.key === 'Enter') {
+        handleSendCommand();
+      } else if (e.key === 'Tab') {
+        e.preventDefault();
+        const query = commandInput.trim().toUpperCase();
+        const allCmds = getCommandsMap();
+        const matches = Object.keys(allCmds)
+          .filter((cmd) => cmd.toUpperCase().startsWith(query))
+          .map((cmd) => ({ name: cmd, help: allCmds[cmd] }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+
+        if (matches.length > 0) {
+          setFilteredMatches(matches);
+          setShowSuggestions(true);
+          setActiveSuggestionIndex(0);
+        }
+      }
+    }
+  };
+
+  const handleBlur = () => {
+    setTimeout(() => {
+      setShowSuggestions(false);
+    }, 150);
+  };
+
+  const handleFocus = () => {
+    if (commandInput.trim() && !commandInput.includes(' ')) {
+      handleInputChange(commandInput);
+    }
+  };
+
   // Subscribe to notify_gcode_response and local service logs
   useEffect(() => {
     // Add local logger callback
@@ -114,16 +252,81 @@ export const ConsoleView: React.FC = () => {
       </div>
 
       {/* Terminal command input */}
-      <div style={{ display: 'flex', gap: '10px' }}>
-        <input
-          type="text"
-          className="input-field"
-          placeholder="Send G-code command (e.g. G28 X0, M106 S255)..."
-          style={{ fontFamily: 'var(--font-mono)' }}
-          value={commandInput}
-          onChange={(e) => setCommandInput(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && handleSendCommand()}
-        />
+      <div style={{ display: 'flex', gap: '10px', position: 'relative' }}>
+        <div style={{ position: 'relative', flexGrow: 1, display: 'flex' }}>
+          <input
+            type="text"
+            className="input-field"
+            placeholder="Send G-code command (e.g. G28 X0, M106 S255)..."
+            style={{ fontFamily: 'var(--font-mono)', width: '100%' }}
+            value={commandInput}
+            onChange={(e) => handleInputChange(e.target.value)}
+            onKeyDown={handleKeyDown}
+            onBlur={handleBlur}
+            onFocus={handleFocus}
+          />
+          {showSuggestions && filteredMatches.length > 0 && (
+            <div 
+              style={{
+                position: 'absolute',
+                bottom: 'calc(100% + 6px)',
+                left: 0,
+                right: 0,
+                background: 'rgba(15, 23, 42, 0.95)',
+                backdropFilter: 'blur(12px)',
+                border: '1px solid var(--border-color)',
+                borderRadius: 'var(--radius-md)',
+                boxShadow: '0 -4px 20px rgba(0,0,0,0.5)',
+                maxHeight: '200px',
+                overflowY: 'auto',
+                zIndex: 50,
+                padding: '4px'
+              }}
+            >
+              {filteredMatches.map((match, idx) => (
+                <div
+                  key={match.name}
+                  style={{
+                    padding: '8px 12px',
+                    borderRadius: 'var(--radius-sm)',
+                    cursor: 'pointer',
+                    background: idx === activeSuggestionIndex ? 'var(--accent-blue)' : 'transparent',
+                    color: idx === activeSuggestionIndex ? '#fff' : 'var(--color-text-main)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'baseline',
+                    gap: '12px',
+                    fontSize: '12px',
+                    fontFamily: 'var(--font-mono)'
+                  }}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    selectSuggestion(match.name);
+                  }}
+                  onMouseEnter={() => setActiveSuggestionIndex(idx)}
+                >
+                  <strong style={{ color: idx === activeSuggestionIndex ? '#fff' : 'var(--accent-blue-light)' }}>
+                    {match.name}
+                  </strong>
+                  {match.help && (
+                    <span 
+                      style={{ 
+                        fontSize: '10px', 
+                        color: idx === activeSuggestionIndex ? 'rgba(255,255,255,0.7)' : 'var(--color-text-muted)', 
+                        textOverflow: 'ellipsis', 
+                        overflow: 'hidden', 
+                        whiteSpace: 'nowrap',
+                        maxWidth: '70%'
+                      }}
+                    >
+                      {match.help}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
         <button className="btn btn-primary" style={{ padding: '12px 24px' }} onClick={() => handleSendCommand()}>
           Send
         </button>

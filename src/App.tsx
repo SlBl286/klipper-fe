@@ -124,7 +124,7 @@ function App() {
         console.error('Failed to parse saved printers', e);
       }
     }
-    return [{ id: 'default', name: 'Default Printer', host: 'localhost:7125' }];
+    return [{ id: 'default', name: 'Neptune 3 pro', host: '10.10.10.6:7125' }];
   });
 
   const [activePrinterId, setActivePrinterId] = useState<string>(() => {
@@ -153,6 +153,7 @@ function App() {
       speedFactor: 1,
       extrudeFactor: 1,
     },
+    sensors: {},
   });
 
   // Save printers list and active ID to localStorage

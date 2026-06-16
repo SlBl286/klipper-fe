@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { moonraker, type GCodeFile, type PrinterStatus } from '../services/moonraker';
+import { GCodeThumbnail, getCachedMetadata } from './GCodeThumbnail';
 
 export const FileManagerView: React.FC<{ 
   printerStatus: PrinterStatus;
@@ -9,6 +10,26 @@ export const FileManagerView: React.FC<{
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [selectedFileMetadata, setSelectedFileMetadata] = useState<{ filename: string; metadata: any } | null>(null);
+
+  // Formatting helpers for Gcode metadata
+  const formatDuration = (seconds?: number) => {
+    if (!seconds) return 'Unknown';
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    const s = Math.round(seconds % 60);
+    return [
+      h > 0 ? `${h}h` : null,
+      m > 0 ? `${m}m` : null,
+      h === 0 && m === 0 ? `${s}s` : null
+    ].filter(Boolean).join(' ');
+  };
+
+  const formatFilament = (mm?: number) => {
+    if (!mm) return 'Unknown';
+    const meters = mm / 1000;
+    return `${meters.toFixed(2)} m`;
+  };
 
   const loadFiles = async () => {
     setLoading(true);
@@ -145,6 +166,7 @@ export const FileManagerView: React.FC<{
         >
           <thead>
             <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--color-text-muted)' }}>
+              <th style={{ padding: '12px 16px', width: '50px' }}>Preview</th>
               <th style={{ padding: '12px 16px' }}>Name</th>
               <th style={{ padding: '12px 16px' }}>Size</th>
               <th style={{ padding: '12px 16px' }}>Modified</th>
@@ -160,7 +182,7 @@ export const FileManagerView: React.FC<{
               </tr>
             ) : files.length === 0 ? (
               <tr>
-                <td colSpan={4} style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--color-text-muted)' }}>
+                <td colSpan={5} style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--color-text-muted)' }}>
                   No files found. Upload some Gcode files to start.
                 </td>
               </tr>
@@ -175,9 +197,34 @@ export const FileManagerView: React.FC<{
                   onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.01)'; }}
                   onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                 >
-                  <td style={{ padding: '12px 16px', fontWeight: '500', color: '#fff', wordBreak: 'break-all' }}>{file.filename}</td>
-                  <td style={{ padding: '12px 16px', color: 'var(--color-text-muted)', fontFamily: 'var(--font-mono)' }}>{formatBytes(file.size)}</td>
-                  <td style={{ padding: '12px 16px', color: 'var(--color-text-muted)' }}>{formatDate(file.modified)}</td>
+                  <td style={{ padding: '12px 16px', verticalAlign: 'middle' }}>
+                    <GCodeThumbnail 
+                      filename={file.filename} 
+                      size={36} 
+                      onClick={(meta) => setSelectedFileMetadata({ filename: file.filename, metadata: meta })}
+                    />
+                  </td>
+                  <td 
+                    style={{ 
+                      padding: '12px 16px', 
+                      fontWeight: '500', 
+                      color: '#fff', 
+                      wordBreak: 'break-all',
+                      cursor: 'pointer',
+                      verticalAlign: 'middle'
+                    }}
+                    onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--accent-blue-light)'; }}
+                    onMouseLeave={(e) => { e.currentTarget.style.color = '#fff'; }}
+                    onClick={() => {
+                      getCachedMetadata(file.filename)
+                        .then((meta) => setSelectedFileMetadata({ filename: file.filename, metadata: meta }))
+                        .catch(() => setSelectedFileMetadata({ filename: file.filename, metadata: {} }));
+                    }}
+                  >
+                    {file.filename}
+                  </td>
+                  <td style={{ padding: '12px 16px', color: 'var(--color-text-muted)', fontFamily: 'var(--font-mono)', verticalAlign: 'middle' }}>{formatBytes(file.size)}</td>
+                  <td style={{ padding: '12px 16px', color: 'var(--color-text-muted)', verticalAlign: 'middle' }}>{formatDate(file.modified)}</td>
                   <td style={{ padding: '12px 16px', textAlign: 'right' }}>
                     <div style={{ display: 'inline-flex', gap: '8px' }}>
                       <button 
@@ -205,6 +252,130 @@ export const FileManagerView: React.FC<{
           </tbody>
         </table>
       </div>
+
+      {selectedFileMetadata && (
+        <div 
+          className="confirm-overlay" 
+          onClick={() => setSelectedFileMetadata(null)}
+          style={{ zIndex: 100 }}
+        >
+          <div 
+            className="confirm-card" 
+            onClick={(e) => e.stopPropagation()}
+            style={{ 
+              maxWidth: '520px', 
+              width: '90%', 
+              background: 'rgba(15, 23, 42, 0.85)', 
+              backdropFilter: 'blur(16px)',
+              border: '1px solid rgba(255, 255, 255, 0.08)',
+              borderRadius: 'var(--radius-lg, 12px)',
+              boxShadow: '0 20px 25px -5px rgba(0,0,0,0.5), 0 10px 10px -5px rgba(0,0,0,0.5)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '16px',
+              padding: '24px'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '15px', color: '#fff', wordBreak: 'break-all', paddingRight: '20px' }}>
+                  {selectedFileMetadata.filename}
+                </h3>
+                <span style={{ fontSize: '11px', color: 'var(--color-text-darker)', display: 'block', marginTop: '4px' }}>
+                  G-code Metadata Details
+                </span>
+              </div>
+              <button 
+                onClick={() => setSelectedFileMetadata(null)}
+                style={{ 
+                  background: 'none', 
+                  border: 'none', 
+                  color: 'var(--color-text-muted)', 
+                  cursor: 'pointer',
+                  fontSize: '18px',
+                  lineHeight: 1,
+                  padding: '2px 6px'
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', alignItems: 'center' }}>
+              {/* Large Thumbnail Container */}
+              <div style={{ display: 'flex', justifyContent: 'center', margin: '0 auto' }}>
+                <GCodeThumbnail 
+                  filename={selectedFileMetadata.filename} 
+                  size={140} 
+                  style={{
+                    borderRadius: '8px',
+                    border: '1px solid rgba(255, 255, 255, 0.08)',
+                    background: 'rgba(0,0,0,0.25)',
+                    boxShadow: 'inset 0 0 10px rgba(0,0,0,0.5)'
+                  }}
+                />
+              </div>
+
+              {/* Details List */}
+              <div style={{ flex: 1.2, minWidth: '200px', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '4px' }}>
+                  <span style={{ color: 'var(--color-text-muted)' }}>Slicer</span>
+                  <span style={{ fontWeight: '500', color: '#fff' }}>{selectedFileMetadata.metadata.slicer || 'Unknown'}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '4px' }}>
+                  <span style={{ color: 'var(--color-text-muted)' }}>Estimated Time</span>
+                  <span style={{ fontWeight: '500', color: 'var(--accent-blue-light)' }}>
+                    {formatDuration(selectedFileMetadata.metadata.estimated_time)}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '4px' }}>
+                  <span style={{ color: 'var(--color-text-muted)' }}>Filament Total</span>
+                  <span style={{ fontWeight: '500', color: '#fff' }}>
+                    {formatFilament(selectedFileMetadata.metadata.filament_total)}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '4px' }}>
+                  <span style={{ color: 'var(--color-text-muted)' }}>Layer Height</span>
+                  <span style={{ fontWeight: '500', color: '#fff' }}>
+                    {selectedFileMetadata.metadata.layer_height ? `${selectedFileMetadata.metadata.layer_height.toFixed(2)} mm` : 'Unknown'}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '4px' }}>
+                  <span style={{ color: 'var(--color-text-muted)' }}>Total Layers</span>
+                  <span style={{ fontWeight: '500', color: '#fff' }}>
+                    {selectedFileMetadata.metadata.layer_count || 'Unknown'}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.03)', paddingBottom: '4px' }}>
+                  <span style={{ color: 'var(--color-text-muted)' }}>Object Height</span>
+                  <span style={{ fontWeight: '500', color: '#fff' }}>
+                    {selectedFileMetadata.metadata.object_height ? `${selectedFileMetadata.metadata.object_height.toFixed(2)} mm` : 'Unknown'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
+              <button 
+                className="btn" 
+                onClick={() => setSelectedFileMetadata(null)}
+              >
+                Close
+              </button>
+              <button 
+                className="btn btn-primary" 
+                onClick={() => {
+                  handlePrint(selectedFileMetadata.filename);
+                  setSelectedFileMetadata(null);
+                }}
+                disabled={printerStatus.printStats.state === 'printing' || printerStatus.printStats.state === 'paused'}
+              >
+                Print File
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

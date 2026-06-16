@@ -22,6 +22,7 @@ export interface PrinterStatus {
     speedFactor: number;
     extrudeFactor: number;
   };
+  sensors: Record<string, number>;
 }
 
 export interface GCodeFile {
@@ -66,7 +67,10 @@ class MoonrakerService {
       speedFactor: 1,
       extrudeFactor: 1,
     },
+    sensors: {},
   };
+
+  public gcodeHelp: Record<string, string> = {};
 
   constructor() {
     // Attempt to load saved host from localStorage
@@ -176,6 +180,9 @@ class MoonrakerService {
 
     // 2. Subscribe to printer objects
     this.subscribeToObjects();
+
+    // 3. Fetch G-code help list for autocomplete hints
+    this.fetchGCodeHelp();
   }
 
   private handleClose(e: CloseEvent) {
@@ -311,6 +318,18 @@ class MoonrakerService {
       }
     }
 
+    // Handle dynamic temperature sensors
+    for (const [key, value] of Object.entries(update)) {
+      if (key.startsWith('temperature_sensor ')) {
+        const sensorName = key.replace('temperature_sensor ', '');
+        const sensorData = value as any;
+        if (sensorData && sensorData.temperature !== undefined) {
+          this.printerStatus.sensors[sensorName] = sensorData.temperature;
+          changed = true;
+        }
+      }
+    }
+
     if (changed) {
       this.notifyStatusUpdate();
     }
@@ -347,26 +366,40 @@ class MoonrakerService {
     return this.sendRequest('printer.gcode.script', { script });
   }
 
-  public subscribeToObjects() {
-    const subscriptionParams = {
-      objects: {
+  public async subscribeToObjects() {
+    try {
+      // 1. Fetch all available Klipper objects
+      const listRes = await this.sendRequest('printer.objects.list');
+      const availableObjects = (listRes && listRes.objects) || [];
+
+      // 2. Identify dynamic sensors starting with "temperature_sensor "
+      const sensorObjects = availableObjects.filter((obj: string) => obj.startsWith('temperature_sensor '));
+
+      // 3. Build subscription list
+      const objectsToSubscribe: Record<string, any> = {
         extruder: ['temperature', 'target'],
         heater_bed: ['temperature', 'target'],
         print_stats: ['state', 'filename', 'progress', 'print_duration', 'filament_used'],
         toolhead: ['position', 'estimated_print_time'],
         gcode_move: ['speed', 'speed_factor', 'extrude_factor'],
-      },
-    };
+      };
 
-    this.sendRequest('printer.objects.subscribe', subscriptionParams)
-      .then((res) => {
-        if (res && res.status) {
-          this.applyStatusUpdate(res.status);
-        }
-      })
-      .catch((err) => {
-        console.error('Failed to subscribe to printer status:', err);
+      // Add all detected sensors
+      sensorObjects.forEach((sensor: string) => {
+        objectsToSubscribe[sensor] = ['temperature'];
       });
+
+      const subscriptionParams = {
+        objects: objectsToSubscribe,
+      };
+
+      const res = await this.sendRequest('printer.objects.subscribe', subscriptionParams);
+      if (res && res.status) {
+        this.applyStatusUpdate(res.status);
+      }
+    } catch (err) {
+      console.error('Failed to subscribe to printer status:', err);
+    }
   }
 
   private queryKlippyState() {
@@ -389,6 +422,16 @@ class MoonrakerService {
         }
       })
       .catch((err) => console.error('Failed to get printer info:', err));
+  }
+
+  private fetchGCodeHelp() {
+    this.sendRequest('printer.gcode.help')
+      .then((res) => {
+        if (res) {
+          this.gcodeHelp = res;
+        }
+      })
+      .catch((err) => console.warn('Failed to fetch G-code help:', err));
   }
 
   // Printer control commands
@@ -466,6 +509,10 @@ class MoonrakerService {
       console.error('Failed to load GCode files:', e);
       return [];
     }
+  }
+
+  public async getGCodeMetadata(filename: string): Promise<any> {
+    return this.sendRequest('server.files.metadata', { filename });
   }
 
   // Upload file to Moonraker via HTTP POST
