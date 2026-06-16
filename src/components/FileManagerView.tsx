@@ -1,7 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { moonraker, type GCodeFile, type PrinterStatus } from '../services/moonraker';
 
-export const FileManagerView: React.FC<{ printerStatus: PrinterStatus }> = ({ printerStatus }) => {
+export const FileManagerView: React.FC<{ 
+  printerStatus: PrinterStatus;
+  showConfirm: (message: string, onConfirm: () => void, isDestructive?: boolean) => void;
+}> = ({ printerStatus, showConfirm }) => {
   const [files, setFiles] = useState<GCodeFile[]>([]);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -26,25 +29,25 @@ export const FileManagerView: React.FC<{ printerStatus: PrinterStatus }> = ({ pr
     loadFiles();
   }, []);
 
-  const handlePrint = async (filename: string) => {
-    if (window.confirm(`Are you sure you want to print "${filename}"?`)) {
+  const handlePrint = (filename: string) => {
+    showConfirm(`Are you sure you want to start printing "${filename}"?`, async () => {
       try {
         await moonraker.startPrint(filename);
       } catch (e: any) {
         alert(`Failed to start print: ${e.message || JSON.stringify(e)}`);
       }
-    }
+    });
   };
 
-  const handleDelete = async (filename: string) => {
-    if (window.confirm(`Are you sure you want to delete "${filename}"?`)) {
+  const handleDelete = (filename: string) => {
+    showConfirm(`Are you sure you want to permanently delete "${filename}"? This action cannot be undone.`, async () => {
       try {
         await moonraker.deleteGCodeFile(filename);
         loadFiles();
       } catch (e: any) {
         alert(`Failed to delete file: ${e.message || JSON.stringify(e)}`);
       }
-    }
+    }, true);
   };
 
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -92,7 +95,7 @@ export const FileManagerView: React.FC<{ printerStatus: PrinterStatus }> = ({ pr
         }}
       >
         <div>
-          <h2 style={{ fontSize: '18px', margin: 0, color: '#fff' }}>G-Code Files</h2>
+          <h2 style={{ fontSize: '16px', margin: 0, color: '#fff' }}>G-Code Files</h2>
           <p style={{ fontSize: '13px', color: 'var(--color-text-muted)' }}>Upload and manage files stored on Moonraker</p>
         </div>
 
@@ -124,9 +127,9 @@ export const FileManagerView: React.FC<{ printerStatus: PrinterStatus }> = ({ pr
       {/* Uploading progress bar indicator */}
       {uploading && (
         <div style={{ width: '100%', padding: '10px 0' }}>
-          <div style={{ fontSize: '13px', color: 'var(--accent-purple)', marginBottom: '6px' }}>Uploading file(s) to Moonraker...</div>
+          <div style={{ fontSize: '13px', color: 'var(--accent-blue-light)', marginBottom: '6px' }}>Uploading file(s) to Moonraker...</div>
           <div style={{ width: '100%', height: '4px', background: 'rgba(255,255,255,0.05)', borderRadius: '2px', overflow: 'hidden' }}>
-            <div style={{ width: '100%', height: '100%', background: 'var(--accent-purple)', animation: 'pulse 1.5s infinite ease-in-out' }} />
+            <div style={{ width: '100%', height: '100%', background: 'var(--accent-blue)', animation: 'pulse 1.5s infinite ease-in-out' }} />
           </div>
         </div>
       )}
@@ -137,7 +140,7 @@ export const FileManagerView: React.FC<{ printerStatus: PrinterStatus }> = ({ pr
             width: '100%', 
             borderCollapse: 'collapse', 
             textAlign: 'left',
-            fontSize: '14px',
+            fontSize: '13px',
           }}
         >
           <thead>
@@ -166,20 +169,20 @@ export const FileManagerView: React.FC<{ printerStatus: PrinterStatus }> = ({ pr
                 <tr 
                   key={file.filename} 
                   style={{ 
-                    borderBottom: '1px solid rgba(255,255,255,0.03)',
-                    transition: 'background 0.2s'
+                    borderBottom: '1px solid rgba(255,255,255,0.02)',
+                    transition: 'background 0.15s'
                   }}
-                  onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.02)'; }}
+                  onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.01)'; }}
                   onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                 >
-                  <td style={{ padding: '14px 16px', fontWeight: '500', color: '#fff', wordBreak: 'break-all' }}>{file.filename}</td>
-                  <td style={{ padding: '14px 16px', color: 'var(--color-text-muted)', fontFamily: 'var(--font-mono)' }}>{formatBytes(file.size)}</td>
-                  <td style={{ padding: '14px 16px', color: 'var(--color-text-muted)' }}>{formatDate(file.modified)}</td>
-                  <td style={{ padding: '14px 16px', textAlign: 'right' }}>
+                  <td style={{ padding: '12px 16px', fontWeight: '500', color: '#fff', wordBreak: 'break-all' }}>{file.filename}</td>
+                  <td style={{ padding: '12px 16px', color: 'var(--color-text-muted)', fontFamily: 'var(--font-mono)' }}>{formatBytes(file.size)}</td>
+                  <td style={{ padding: '12px 16px', color: 'var(--color-text-muted)' }}>{formatDate(file.modified)}</td>
+                  <td style={{ padding: '12px 16px', textAlign: 'right' }}>
                     <div style={{ display: 'inline-flex', gap: '8px' }}>
                       <button 
                         className="btn btn-accent" 
-                        style={{ padding: '6px 12px', fontSize: '12px' }}
+                        style={{ padding: '4px 10px', fontSize: '11px' }}
                         onClick={() => handlePrint(file.filename)}
                         disabled={printerStatus.printStats.state === 'printing' || printerStatus.printStats.state === 'paused'}
                         title={printerStatus.printStats.state === 'printing' ? 'Already printing' : 'Start printing file'}
@@ -188,7 +191,7 @@ export const FileManagerView: React.FC<{ printerStatus: PrinterStatus }> = ({ pr
                       </button>
                       <button 
                         className="btn" 
-                        style={{ padding: '6px 12px', fontSize: '12px', borderColor: 'rgba(239, 68, 68, 0.2)', color: 'var(--color-danger)' }}
+                        style={{ padding: '4px 10px', fontSize: '11px', borderColor: 'rgba(239, 68, 68, 0.2)', color: 'var(--color-danger)' }}
                         onClick={() => handleDelete(file.filename)}
                         disabled={printerStatus.printStats.state === 'printing' && printerStatus.printStats.filename === file.filename}
                       >
