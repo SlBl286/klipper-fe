@@ -1,0 +1,207 @@
+import React, { useState, useEffect } from 'react';
+import { moonraker, type GCodeFile, type PrinterStatus } from '../services/moonraker';
+
+export const FileManagerView: React.FC<{ printerStatus: PrinterStatus }> = ({ printerStatus }) => {
+  const [files, setFiles] = useState<GCodeFile[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const loadFiles = async () => {
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const gcodeFiles = await moonraker.getGCodeFiles();
+      // Sort by modified date descending
+      gcodeFiles.sort((a, b) => b.modified - a.modified);
+      setFiles(gcodeFiles);
+    } catch (e) {
+      setErrorMsg('Failed to load files from Moonraker.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadFiles();
+  }, []);
+
+  const handlePrint = async (filename: string) => {
+    if (window.confirm(`Are you sure you want to print "${filename}"?`)) {
+      try {
+        await moonraker.startPrint(filename);
+      } catch (e: any) {
+        alert(`Failed to start print: ${e.message || JSON.stringify(e)}`);
+      }
+    }
+  };
+
+  const handleDelete = async (filename: string) => {
+    if (window.confirm(`Are you sure you want to delete "${filename}"?`)) {
+      try {
+        await moonraker.deleteGCodeFile(filename);
+        loadFiles();
+      } catch (e: any) {
+        alert(`Failed to delete file: ${e.message || JSON.stringify(e)}`);
+      }
+    }
+  };
+
+  const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const uploadedFiles = event.target.files;
+    if (!uploadedFiles || uploadedFiles.length === 0) return;
+
+    setUploading(true);
+    try {
+      for (let i = 0; i < uploadedFiles.length; i++) {
+        await moonraker.uploadGCodeFile(uploadedFiles[i]);
+      }
+      loadFiles();
+    } catch (e: any) {
+      alert(`Upload failed: ${e.message || JSON.stringify(e)}`);
+    } finally {
+      setUploading(false);
+      event.target.value = ''; // Reset file input
+    }
+  };
+
+  // Helper format file size
+  const formatBytes = (bytes: number, decimals = 2) => {
+    if (bytes === 0) return '0 Bytes';
+    const k = 1024;
+    const dm = decimals < 0 ? 0 : decimals;
+    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
+  };
+
+  // Helper format date
+  const formatDate = (timestamp: number) => {
+    return new Date(timestamp * 1000).toLocaleString();
+  };
+
+  return (
+    <div className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      <div 
+        style={{ 
+          display: 'flex', 
+          justifyContent: 'space-between', 
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '12px'
+        }}
+      >
+        <div>
+          <h2 style={{ fontSize: '18px', margin: 0, color: '#fff' }}>G-Code Files</h2>
+          <p style={{ fontSize: '13px', color: 'var(--color-text-muted)' }}>Upload and manage files stored on Moonraker</p>
+        </div>
+
+        <div style={{ display: 'flex', gap: '10px' }}>
+          <button className="btn" onClick={loadFiles} disabled={loading || uploading}>
+            Refresh Files
+          </button>
+          
+          <label className="btn btn-primary" style={{ cursor: 'pointer' }}>
+            {uploading ? 'Uploading...' : 'Upload G-Code'}
+            <input
+              type="file"
+              accept=".gcode,.g"
+              multiple
+              style={{ display: 'none' }}
+              onChange={handleFileUpload}
+              disabled={uploading}
+            />
+          </label>
+        </div>
+      </div>
+
+      {errorMsg && (
+        <div style={{ color: 'var(--color-danger)', fontSize: '14px' }}>
+          ⚠️ {errorMsg}
+        </div>
+      )}
+
+      {/* Uploading progress bar indicator */}
+      {uploading && (
+        <div style={{ width: '100%', padding: '10px 0' }}>
+          <div style={{ fontSize: '13px', color: 'var(--accent-purple)', marginBottom: '6px' }}>Uploading file(s) to Moonraker...</div>
+          <div style={{ width: '100%', height: '4px', background: 'rgba(255,255,255,0.05)', borderRadius: '2px', overflow: 'hidden' }}>
+            <div style={{ width: '100%', height: '100%', background: 'var(--accent-purple)', animation: 'pulse 1.5s infinite ease-in-out' }} />
+          </div>
+        </div>
+      )}
+
+      <div style={{ overflowX: 'auto' }}>
+        <table 
+          style={{ 
+            width: '100%', 
+            borderCollapse: 'collapse', 
+            textAlign: 'left',
+            fontSize: '14px',
+          }}
+        >
+          <thead>
+            <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--color-text-muted)' }}>
+              <th style={{ padding: '12px 16px' }}>Name</th>
+              <th style={{ padding: '12px 16px' }}>Size</th>
+              <th style={{ padding: '12px 16px' }}>Modified</th>
+              <th style={{ padding: '12px 16px', textAlign: 'right' }}>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              <tr>
+                <td colSpan={4} style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--color-text-muted)' }}>
+                  Loading file list...
+                </td>
+              </tr>
+            ) : files.length === 0 ? (
+              <tr>
+                <td colSpan={4} style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--color-text-muted)' }}>
+                  No files found. Upload some Gcode files to start.
+                </td>
+              </tr>
+            ) : (
+              files.map((file) => (
+                <tr 
+                  key={file.filename} 
+                  style={{ 
+                    borderBottom: '1px solid rgba(255,255,255,0.03)',
+                    transition: 'background 0.2s'
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.02)'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
+                >
+                  <td style={{ padding: '14px 16px', fontWeight: '500', color: '#fff', wordBreak: 'break-all' }}>{file.filename}</td>
+                  <td style={{ padding: '14px 16px', color: 'var(--color-text-muted)', fontFamily: 'var(--font-mono)' }}>{formatBytes(file.size)}</td>
+                  <td style={{ padding: '14px 16px', color: 'var(--color-text-muted)' }}>{formatDate(file.modified)}</td>
+                  <td style={{ padding: '14px 16px', textAlign: 'right' }}>
+                    <div style={{ display: 'inline-flex', gap: '8px' }}>
+                      <button 
+                        className="btn btn-accent" 
+                        style={{ padding: '6px 12px', fontSize: '12px' }}
+                        onClick={() => handlePrint(file.filename)}
+                        disabled={printerStatus.printStats.state === 'printing' || printerStatus.printStats.state === 'paused'}
+                        title={printerStatus.printStats.state === 'printing' ? 'Already printing' : 'Start printing file'}
+                      >
+                        Print
+                      </button>
+                      <button 
+                        className="btn" 
+                        style={{ padding: '6px 12px', fontSize: '12px', borderColor: 'rgba(239, 68, 68, 0.2)', color: 'var(--color-danger)' }}
+                        onClick={() => handleDelete(file.filename)}
+                        disabled={printerStatus.printStats.state === 'printing' && printerStatus.printStats.filename === file.filename}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+};
